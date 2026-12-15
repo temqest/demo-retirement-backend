@@ -1,0 +1,27 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+build/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment Variables & Secrets (Never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Master Planning Document
+PROJECT_RETIRE_MASTER_PLAN.md
+
+# Logs & Editor / OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
