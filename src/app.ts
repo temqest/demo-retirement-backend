@@ -12,10 +12,12 @@ import {
   registerSecurityAuditReporter,
   wafGuard,
 } from "./middleware/security.middleware";
+import { createAdminRouter } from "./routes/admin.routes";
 import { createAuthRouter } from "./routes/auth.routes";
 import { createEmployeeRouter } from "./routes/employee.routes";
 import { createHrRouter } from "./routes/hr.routes";
 import { createPublicRouter } from "./routes/public.routes";
+import { AdminService } from "./services/admin.service";
 import { AuditService } from "./services/audit.service";
 import { AuthService } from "./services/auth.service";
 import { EmployeeService } from "./services/employee.service";
@@ -27,7 +29,9 @@ export function createApp(db: DatabaseAdapter) {
   const authService = new AuthService(db, auditService);
   const employeeService = new EmployeeService(db, auditService);
   const hrService = new HrService(db, auditService);
-  const { requireAuth, requireRole } = createAuthMiddleware(
+  const adminService = new AdminService(db, auditService);
+
+  const { requireAuth, requireRole, requireAdminMfa } = createAuthMiddleware(
     authService,
     auditService
   );
@@ -69,9 +73,10 @@ export function createApp(db: DatabaseAdapter) {
   app.use("/api/v1", createPublicRouter(recordPreviewSignup));
   app.use("/api/v1/auth", createAuthRouter(authService, requireAuth));
   app.use("/api/v1/employee", createEmployeeRouter(employeeService, requireAuth));
+  app.use("/api/v1/hr", createHrRouter(hrService, requireAuth, requireRole));
   app.use(
-    "/api/v1/hr",
-    createHrRouter(hrService, requireAuth, requireRole)
+    "/api/v1/admin",
+    createAdminRouter(adminService, requireAuth, requireRole, requireAdminMfa)
   );
 
   app.use(notFoundHandler);
