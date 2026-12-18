@@ -13,14 +13,17 @@ import {
   wafGuard,
 } from "./middleware/security.middleware";
 import { createAuthRouter } from "./routes/auth.routes";
+import { createEmployeeRouter } from "./routes/employee.routes";
 import { createPublicRouter } from "./routes/public.routes";
 import { AuditService } from "./services/audit.service";
 import { AuthService } from "./services/auth.service";
+import { EmployeeService } from "./services/employee.service";
 
 export function createApp(db: DatabaseAdapter) {
   const app = express();
   const auditService = new AuditService(db);
   const authService = new AuthService(db, auditService);
+  const employeeService = new EmployeeService(db, auditService);
   const { requireAuth } = createAuthMiddleware(authService, auditService);
 
   registerSecurityAuditReporter(async (event) => {
@@ -59,6 +62,7 @@ export function createApp(db: DatabaseAdapter) {
 
   app.use("/api/v1", createPublicRouter(recordPreviewSignup));
   app.use("/api/v1/auth", createAuthRouter(authService, requireAuth));
+  app.use("/api/v1/employee", createEmployeeRouter(employeeService, requireAuth));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
