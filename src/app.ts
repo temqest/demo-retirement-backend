@@ -1,17 +1,26 @@
+import crypto from "crypto";
 import express from "express";
 import morgan from "morgan";
 import { env } from "./config/env";
+import type { DatabaseAdapter } from "./db/adapter";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import {
   apiRateLimiter,
   corsMiddleware,
   helmetMiddleware,
+  registerSecurityAuditReporter,
   wafGuard,
 } from "./middleware/security.middleware";
 import { createPublicRouter } from "./routes/public.routes";
+import { AuditService } from "./services/audit.service";
 
-export function createApp() {
+export function createApp(db: DatabaseAdapter) {
   const app = express();
+  const auditService = new AuditService(db);
+
+  registerSecurityAuditReporter(async (event) => {
+    await auditService.append(event);
+  });
 
   app.set("trust proxy", 1);
   app.use(helmetMiddleware);
@@ -25,7 +34,25 @@ export function createApp() {
 
   app.use("/api/v1", apiRateLimiter);
   app.use("/api/v1", wafGuard);
-  app.use("/api/v1", createPublicRouter());
+
+  const recordPreviewSignup = async (email: string) => {
+    const existing = await db.queryOne<{ id: string }>(
+      "SELECT id FROM preview_signups WHERE email = $1",
+      [email]
+    );
+    if (!existing) {
+      await db.execute(
+        "INSERT INTO preview_signups (id, email, created_at) VALUES ($1, $2, $3)",
+        [
+          `pre-${crypto.randomBytes(6).toString("hex")}`,
+          email,
+          new Date().toISOString(),
+        ]
+      );
+    }
+  };
+
+  app.use("/api/v1", createPublicRouter(recordPreviewSignup));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
