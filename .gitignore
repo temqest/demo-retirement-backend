@@ -14,6 +14,12 @@ venv/
 *.pem
 *.key
 
+# Local SQLite database & snapshot artifacts
+data/
+*.db
+*.db-shm
+*.db-wal
+
 # Master Planning Document
 PROJECT_RETIRE_MASTER_PLAN.md
 
