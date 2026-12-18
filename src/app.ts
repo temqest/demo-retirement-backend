@@ -3,6 +3,7 @@ import express from "express";
 import morgan from "morgan";
 import { env } from "./config/env";
 import type { DatabaseAdapter } from "./db/adapter";
+import { createAuthMiddleware } from "./middleware/auth.middleware";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import {
   apiRateLimiter,
@@ -11,12 +12,16 @@ import {
   registerSecurityAuditReporter,
   wafGuard,
 } from "./middleware/security.middleware";
+import { createAuthRouter } from "./routes/auth.routes";
 import { createPublicRouter } from "./routes/public.routes";
 import { AuditService } from "./services/audit.service";
+import { AuthService } from "./services/auth.service";
 
 export function createApp(db: DatabaseAdapter) {
   const app = express();
   const auditService = new AuditService(db);
+  const authService = new AuthService(db, auditService);
+  const { requireAuth } = createAuthMiddleware(authService, auditService);
 
   registerSecurityAuditReporter(async (event) => {
     await auditService.append(event);
@@ -53,6 +58,7 @@ export function createApp(db: DatabaseAdapter) {
   };
 
   app.use("/api/v1", createPublicRouter(recordPreviewSignup));
+  app.use("/api/v1/auth", createAuthRouter(authService, requireAuth));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
