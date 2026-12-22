@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { z } from "zod";
-import { env } from "../config/env";
 import { validateBody } from "../middleware/validate.middleware";
 
 export const PROGRAM_PILLARS = [
@@ -54,17 +53,6 @@ export type PreviewSignupRecorder = (email: string) => Promise<void> | void;
 
 export function createPublicRouter(recordPreviewSignup?: PreviewSignupRecorder) {
   const router = Router();
-
-  router.get("/health", (_req, res) => {
-    res.json({
-      status: "ok",
-      service: "project-retire-backend",
-      environment: env.NODE_ENV,
-      databaseEngine: env.isPostgres ? "postgresql" : "sqlite",
-      uptimeSeconds: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
-  });
 
   router.get("/public/landing", (_req, res) => {
     res.json({

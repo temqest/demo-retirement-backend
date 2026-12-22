@@ -50,6 +50,45 @@ export function createApp(db: DatabaseAdapter) {
     app.use(morgan("short"));
   }
 
+  // Health endpoints are intentionally mounted before rate limiting & WAF
+  // so AWS App Runner / ALB probes never hit 429 and always verify DB readiness.
+  const healthHandler: express.RequestHandler = async (_req, res) => {
+    try {
+      const dbPing = await db.ping();
+      res.status(200).json({
+        status: "ok",
+        service: "project-retire-backend",
+        environment: env.NODE_ENV,
+        databaseEngine: db.engine,
+        database: {
+          engine: db.engine,
+          sslEnabled: db.sslEnabled,
+          ok: dbPing.ok,
+          latencyMs: dbPing.latencyMs,
+        },
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        status: "degraded",
+        service: "project-retire-backend",
+        environment: env.NODE_ENV,
+        databaseEngine: db.engine,
+        database: {
+          engine: db.engine,
+          sslEnabled: db.sslEnabled,
+          ok: false,
+        },
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    }
+  };
+
+  app.get("/health", healthHandler);
+  app.get("/api/v1/health", healthHandler);
+
   app.use("/api/v1", apiRateLimiter);
   app.use("/api/v1", wafGuard);
 

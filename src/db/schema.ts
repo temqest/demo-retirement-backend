@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   seq INTEGER NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_logs_seq ON audit_logs(seq);
+
 CREATE TABLE IF NOT EXISTS preview_signups (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,

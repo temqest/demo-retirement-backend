@@ -39,36 +39,25 @@ export class AuditService {
   constructor(private readonly db: DatabaseAdapter) {}
 
   async append(input: AppendAuditInput): Promise<AuditEvent> {
-    const latest = await this.db.queryOne<{
-      seq: number;
-      entry_hash: string;
-    }>("SELECT seq, entry_hash FROM audit_logs ORDER BY seq DESC LIMIT 1");
+    return this.db.withTransaction(async (tx) => {
+      if (tx.engine === "postgresql") {
+        await tx.execRaw("LOCK TABLE audit_logs IN SHARE ROW EXCLUSIVE MODE");
+      }
 
-    const nextSeq = latest ? Number(latest.seq) + 1 : 1;
-    const prevHash = latest ? String(latest.entry_hash) : "GENESIS";
-    const id =
-      input.id ??
-      `aud-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`;
-    const timestamp = input.timestamp ?? formatUtcTimestamp();
+      const latest = await tx.queryOne<{
+        seq: number;
+        entry_hash: string;
+      }>("SELECT seq, entry_hash FROM audit_logs ORDER BY seq DESC LIMIT 1");
 
-    const payload = [
-      nextSeq,
-      id,
-      timestamp,
-      input.actor,
-      input.action,
-      input.resource,
-      input.severity,
-      input.outcome,
-      prevHash,
-    ].join("|");
-    const entryHash = sha256Hex(payload);
+      const nextSeq = latest ? Number(latest.seq) + 1 : 1;
+      const prevHash = latest ? String(latest.entry_hash) : "GENESIS";
+      const id =
+        input.id ??
+        `aud-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`;
+      const timestamp = input.timestamp ?? formatUtcTimestamp();
 
-    await this.db.execute(
-      `INSERT INTO audit_logs
-        (id, timestamp, actor, action, resource, severity, outcome, prev_hash, entry_hash, seq)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [
+      const payload = [
+        nextSeq,
         id,
         timestamp,
         input.actor,
@@ -77,21 +66,38 @@ export class AuditService {
         input.severity,
         input.outcome,
         prevHash,
-        entryHash,
-        nextSeq,
-      ]
-    );
+      ].join("|");
+      const entryHash = sha256Hex(payload);
 
-    return {
-      id,
-      timestamp,
-      actor: input.actor,
-      action: input.action,
-      resource: input.resource,
-      severity: input.severity,
-      outcome: input.outcome,
-      entryHash,
-    };
+      await tx.execute(
+        `INSERT INTO audit_logs
+          (id, timestamp, actor, action, resource, severity, outcome, prev_hash, entry_hash, seq)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          id,
+          timestamp,
+          input.actor,
+          input.action,
+          input.resource,
+          input.severity,
+          input.outcome,
+          prevHash,
+          entryHash,
+          nextSeq,
+        ]
+      );
+
+      return {
+        id,
+        timestamp,
+        actor: input.actor,
+        action: input.action,
+        resource: input.resource,
+        severity: input.severity,
+        outcome: input.outcome,
+        entryHash,
+      };
+    });
   }
 
   async list(filters?: {

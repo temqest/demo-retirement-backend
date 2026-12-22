@@ -155,13 +155,22 @@ export class AuthService {
       }
 
       const assignedRole: UserRole = input.role ?? "employee";
+      if (assignedRole === "admin") {
+        await this.auditService.append({
+          actor: email,
+          action: "ADMIN_SELF_PROVISION_BLOCKED",
+          resource: "cognito.admin_pool",
+          severity: "Critical",
+          outcome: "Blocked",
+        });
+        throw new AppError(
+          403,
+          "ADMIN_PROVISIONING_FORBIDDEN",
+          "System Admin accounts cannot be auto-provisioned. Contact IT Ops."
+        );
+      }
       const id = `usr-${crypto.randomBytes(6).toString("hex")}`;
-      const maskedPrefix =
-        assignedRole === "admin"
-          ? "ADM"
-          : assignedRole === "hr"
-            ? "HR"
-            : "EMP";
+      const maskedPrefix = assignedRole === "hr" ? "HR" : "EMP";
       const maskedCode = `${maskedPrefix}-${crypto.randomInt(1000, 9999)}`;
       const displayName = deriveDisplayName(email);
       const passwordHash = await bcrypt.hash(input.password, 10);
@@ -177,14 +186,10 @@ export class AuthService {
           passwordHash,
           displayName,
           assignedRole,
-          assignedRole === "admin"
-            ? "IT Ops"
-            : assignedRole === "hr"
-              ? "HR & Wellness"
-              : "Engineering",
+          assignedRole === "hr" ? "HR & Wellness" : "Engineering",
           "30–39",
           maskedCode,
-          assignedRole === "admin" ? 1 : 0,
+          0,
           now,
         ]
       );
@@ -236,14 +241,19 @@ export class AuthService {
       }
     }
 
-    const mfaVerified = row.role === "admin";
+    const mfaVerified =
+      row.role === "admin" ? !env.REQUIRE_ADMIN_MFA_STEP_UP : false;
     const user = toAuthenticatedUser(row, mfaVerified);
     const tokens = await this.issueTokens(user);
 
     await this.auditService.append({
       actor: user.email,
       action:
-        user.role === "admin" ? "MFA_SESSION_VERIFIED" : "USER_SESSION_CREATED",
+        user.role === "admin"
+          ? mfaVerified
+            ? "MFA_SESSION_VERIFIED"
+            : "ADMIN_PASSWORD_VERIFIED_MFA_PENDING"
+          : "USER_SESSION_CREATED",
       resource:
         user.role === "admin"
           ? "cognito.admin_pool"
@@ -296,7 +306,10 @@ export class AuthService {
       [new Date().toISOString(), existing.id]
     );
 
-    const user = toAuthenticatedUser(userRow, userRow.role === "admin");
+    const user = toAuthenticatedUser(
+      userRow,
+      userRow.role === "admin" ? !env.REQUIRE_ADMIN_MFA_STEP_UP : false
+    );
     return this.issueTokens(user);
   }
 

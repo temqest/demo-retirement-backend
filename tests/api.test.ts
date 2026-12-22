@@ -6,6 +6,7 @@ import type { Express } from "express";
 process.env.NODE_ENV = "test";
 
 import { createApp } from "../src/app";
+import { resolvePostgresSslConfig } from "../src/config/env";
 import { createDatabaseAdapter, type DatabaseAdapter } from "../src/db/adapter";
 import { initializeSchema } from "../src/db/schema";
 import { seedDatabase } from "../src/db/seed";
@@ -56,15 +57,49 @@ describe("Project Retire API — End-to-End & Security Verification", () => {
   });
 
   describe("Public & Edge Security", () => {
-    it("returns health and landing metadata", async () => {
+    it("returns live DB health (exempt from rate limiting) and landing metadata", async () => {
       const health = await request(app).get("/api/v1/health");
       assert.equal(health.status, 200);
       assert.equal(health.body.status, "ok");
+      assert.equal(health.body.database.ok, true);
+      assert.equal(typeof health.body.database.latencyMs, "number");
+      assert.equal(health.headers["ratelimit-limit"], undefined);
+
+      const rootHealth = await request(app).get("/health");
+      assert.equal(rootHealth.status, 200);
+      assert.equal(rootHealth.body.status, "ok");
 
       const landing = await request(app).get("/api/v1/public/landing");
       assert.equal(landing.status, 200);
+      assert.ok(landing.headers["ratelimit-limit"]);
       assert.equal(landing.body.pillars.length, 3);
       assert.equal(landing.body.faq.length, 3);
+    });
+
+    it("resolves AWS RDS PostgreSQL SSL configuration safely", () => {
+      const rdsSsl = resolvePostgresSslConfig(
+        "postgresql://user:pass@retire.abc123.ap-southeast-1.rds.amazonaws.com:5432/project_retire",
+        { mode: "auto", nodeEnv: "development" }
+      );
+      assert.notEqual(rdsSsl, false);
+
+      const prodSsl = resolvePostgresSslConfig(
+        "postgresql://user:pass@10.0.1.20:5432/project_retire",
+        { mode: "auto", nodeEnv: "production" }
+      );
+      assert.notEqual(prodSsl, false);
+
+      const localNoSsl = resolvePostgresSslConfig(
+        "postgresql://user:pass@localhost:5432/project_retire",
+        { mode: "auto", nodeEnv: "development" }
+      );
+      assert.equal(localNoSsl, false);
+
+      const forcedOff = resolvePostgresSslConfig(
+        "postgresql://user:pass@retire.abc123.ap-southeast-1.rds.amazonaws.com:5432/project_retire",
+        { mode: "false", nodeEnv: "production" }
+      );
+      assert.equal(forcedOff, false);
     });
 
     it("records preview signups and blocks SQLi/XSS via WAF guard", async () => {
@@ -103,6 +138,19 @@ describe("Project Retire API — End-to-End & Security Verification", () => {
         role: "admin",
       });
       assert.equal(escalation.status, 403);
+
+      const adminAutoProvision = await request(app)
+        .post("/api/v1/auth/login")
+        .send({
+          email: "attacker.new@company.com",
+          password: "demo-password-123",
+          role: "admin",
+        });
+      assert.equal(adminAutoProvision.status, 403);
+      assert.equal(
+        adminAutoProvision.body.error.code,
+        "ADMIN_PROVISIONING_FORBIDDEN"
+      );
     });
 
     it("rotates refresh tokens and blocks replaying old tokens", async () => {
@@ -336,6 +384,17 @@ describe("Project Retire API — End-to-End & Security Verification", () => {
       );
 
       const auditService = new AuditService(db);
+      await Promise.all(
+        Array.from({ length: 10 }, (_, idx) =>
+          auditService.append({
+            actor: "concurrency-test@company.com",
+            action: `CONCURRENT_AUDIT_${idx}`,
+            resource: "audit_logs.tx_test",
+            severity: "Info",
+            outcome: "Allowed",
+          })
+        )
+      );
       const integrity = await auditService.verifyChainIntegrity();
       assert.equal(integrity.valid, true);
     });
